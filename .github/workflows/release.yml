@@ -5,7 +5,8 @@ name: release
 #
 # Builds linux-x86_64, macos-aarch64 and linux-aarch64 (cross-compiled against a Debian 12
 # arm64 sysroot), smoke-tests the arm64 build on real arm64 hardware, and on a v* tag
-# publishes a GitHub Release with SHA256SUMS.txt (and optionally a CycloneDX SBOM).
+# publishes a GitHub Release with SHA256SUMS.txt (and optionally a CycloneDX SBOM). Each
+# archive's checksum is taken where it is built and checked after every artifact download.
 #
 # The caller's checkout must hold kit as a Dyn dependency (deps/kit by default): the
 # arm64 sysroot script runs from there, at the version pinned in the caller's dyn.lock.
@@ -243,11 +244,20 @@ jobs:
           fi
           tar -C dist -czf "dist/$name.tar.gz" "$name"
           rm -rf "$stage"
+          # The checksum is taken here, on the build host, and checked again after the
+          # artifact round trip (arm64 verify); publish joins them into SHA256SUMS.txt.
+          if command -v sha256sum >/dev/null 2>&1; then
+            (cd dist && sha256sum "$name.tar.gz" > "$name.tar.gz.sha256")
+          else
+            (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
+          fi
 
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ inputs.tool }}-${{ matrix.label }}
-          path: dist/${{ inputs.tool }}-*.tar.gz
+          path: |
+            dist/${{ inputs.tool }}-*.tar.gz
+            dist/${{ inputs.tool }}-*.tar.gz.sha256
 
   verify-linux-aarch64:
     # The arm64 build is cross-compiled and only spot-checked under qemu; run the
@@ -291,6 +301,7 @@ jobs:
         env:
           SMOKE: ${{ inputs.smoke }}
         run: |
+          (cd dist && sha256sum -c "$TOOL"-*-linux-aarch64.tar.gz.sha256)
           tar -xzf dist/"$TOOL"-*-linux-aarch64.tar.gz -C dist
           bin="$(echo "$PWD"/dist/"$TOOL"-*-linux-aarch64/bin/"$TOOL")"
           file "$bin"
@@ -314,8 +325,12 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Generate checksums
-        run: (cd dist && sha256sum "$TOOL"-* > SHA256SUMS.txt)
+      - name: Check and join checksums
+        run: |
+          cd dist
+          sha256sum -c "$TOOL"-*.tar.gz.sha256
+          cat "$TOOL"-*.tar.gz.sha256 > SHA256SUMS.txt
+          rm "$TOOL"-*.tar.gz.sha256
 
       - name: Generate CycloneDX 1.5 SBOM
         if: inputs.sbom
