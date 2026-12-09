@@ -1,0 +1,68 @@
+name: test
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    env:
+      DYN_VERSION: 0.1.0-preview.72
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Dyn
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$DYN_VERSION" -R 17robots/dyn \
+            -p "dyn-$DYN_VERSION-linux-x86_64-glibc2.39.tar.gz" -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/dyn"
+          tar -xzf "$RUNNER_TEMP/dyn-$DYN_VERSION-linux-x86_64-glibc2.39.tar.gz" \
+            -C "$RUNNER_TEMP/dyn" --strip-components 1
+          echo "$RUNNER_TEMP/dyn/bin" >> "$GITHUB_PATH"
+
+      - name: Tag matches dyn/kit/VERSION
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          VERSION="$(tr -d '[:space:]' < dyn/kit/VERSION)"
+          if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match dyn/kit/VERSION ($VERSION)"
+            exit 1
+          fi
+
+      - name: Check, vet, format and test
+        run: |
+          dyn check dyn/kit
+          dyn vet dyn/kit
+          dyn fmt --check dyn/kit
+          dyn test dyn/kit
+          dyn test dyn/kit --check-memory
+          dyn test dyn/kit --race
+
+      - name: Lint shell scripts
+        run: |
+          shellcheck dyn/kit/scripts/*.sh
+          shellcheck -s sh dyn/kit/self_update.sh
+
+  macos:
+    runs-on: macos-15
+    env:
+      DYN_VERSION: 0.1.0-preview.72
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Dyn
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "v$DYN_VERSION" -R 17robots/dyn \
+            -p "dyn-$DYN_VERSION-macos-aarch64.tar.gz" -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/dyn"
+          tar -xzf "$RUNNER_TEMP/dyn-$DYN_VERSION-macos-aarch64.tar.gz" \
+            -C "$RUNNER_TEMP/dyn" --strip-components 1
+          echo "$RUNNER_TEMP/dyn/bin" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: dyn test dyn/kit

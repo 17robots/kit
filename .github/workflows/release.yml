@@ -1,0 +1,369 @@
+name: release
+
+# Reusable release pipeline for the 17robots tools. A tool's own release.yml keeps its
+# triggers (tag push, workflow_dispatch) and calls this with `uses:`; see README.md.
+#
+# Builds linux-x86_64, macos-aarch64 and linux-aarch64 (cross-compiled against a Debian 12
+# arm64 sysroot), smoke-tests the arm64 build on real arm64 hardware, and on a v* tag
+# publishes a GitHub Release with SHA256SUMS.txt (and optionally a CycloneDX SBOM).
+#
+# The caller's checkout must hold kit as a Dyn dependency (deps/kit by default): the
+# arm64 sysroot script runs from there, at the version pinned in the caller's dyn.lock.
+
+on:
+  workflow_call:
+    inputs:
+      tool:
+        description: Binary and release name (dam, desk, ...); also the archive prefix.
+        required: true
+        type: string
+      dyn_version:
+        description: Dyn SDK release to build with, e.g. 0.1.0-preview.72.
+        required: true
+        type: string
+      dcf_version:
+        description: DCF CLI release to put on PATH for the build and smoke steps; empty skips it.
+        type: string
+        default: ""
+      binaries:
+        description: >-
+          One "DIR NAME" per line: `dyn build DIR --release` writes build/NAME, packaged as
+          bin/NAME. Empty means ". TOOL". The first line must be the TOOL binary.
+        type: string
+        default: ""
+      smoke:
+        description: >-
+          Smoke scripts, one per line, each run with the built TOOL binary as its argument:
+          on linux-x86_64 after the build and natively on linux-aarch64 before publishing.
+        type: string
+        default: scripts/smoke.sh
+      files:
+        description: Space-separated files copied to the archive root.
+        type: string
+        default: LICENSE README.md
+      docs:
+        description: Space-separated files copied to the archive's docs/; empty means no docs/.
+        type: string
+        default: ""
+      apt_packages:
+        description: Space-separated apt packages for the Linux builds.
+        type: string
+        default: libsqlite3-dev
+      brew_packages:
+        description: >-
+          Space-separated Homebrew packages for the native macOS build; each one's lib/ is
+          added to DYN_LIBRARY_PATH, LIBRARY_PATH and DYLD_LIBRARY_PATH.
+        type: string
+        default: sqlite
+      arm64_runtime_packages:
+        description: Space-separated apt packages the arm64 smoke run needs.
+        type: string
+        default: libsqlite3-0 libssl3t64
+      macos_cross:
+        description: >-
+          Cross-compile macos-aarch64 on Linux (`--target aarch64-macos`) instead of building
+          natively on macOS. Only for tools that link no native libraries; the macOS binary
+          is then not run before packaging.
+        type: boolean
+        default: false
+      sbom:
+        description: Also publish TOOL-VERSION-sbom.cdx.json (CycloneDX 1.5).
+        type: boolean
+        default: false
+      sbom_license:
+        description: SPDX license id recorded in the SBOM.
+        type: string
+        default: MIT
+      kit_dir:
+        description: Where the caller's checkout holds kit (its `dyn get` dependency).
+        type: string
+        default: deps/kit
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: linux-x86_64
+            os: ubuntu-24.04
+            dyn_host: linux-x86_64-glibc2.39
+            dcf_label: linux-x86_64
+            target: ""
+          - label: macos-aarch64
+            os: ${{ inputs.macos_cross && 'ubuntu-24.04' || 'macos-15' }}
+            dyn_host: ${{ inputs.macos_cross && 'linux-x86_64-glibc2.39' || 'macos-aarch64' }}
+            dcf_label: ${{ inputs.macos_cross && 'linux-x86_64' || 'macos-aarch64' }}
+            target: ${{ inputs.macos_cross && 'aarch64-macos' || '' }}
+          # Cross-compiled on x86 against a Debian 12 arm64 sysroot (kit's scripts/arm64_sysroot.sh).
+          - label: linux-aarch64
+            os: ubuntu-24.04
+            dyn_host: linux-x86_64-glibc2.39
+            dcf_label: linux-x86_64
+            target: aarch64-linux
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+    env:
+      TOOL: ${{ inputs.tool }}
+      DYN_VERSION: ${{ inputs.dyn_version }}
+      DCF_VERSION: ${{ inputs.dcf_version }}
+      TARGET: ${{ matrix.target }}
+      LABEL: ${{ matrix.label }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install system dependencies (Linux)
+        if: runner.os == 'Linux'
+        env:
+          PACKAGES: ${{ inputs.apt_packages }}
+        run: |
+          sudo apt-get update
+          if [ -n "$PACKAGES" ]; then
+            # shellcheck disable=SC2086 # a space-separated list
+            sudo apt-get install -y $PACKAGES
+          fi
+
+      - name: Install system dependencies (macOS)
+        if: runner.os == 'macOS' && inputs.brew_packages != ''
+        env:
+          PACKAGES: ${{ inputs.brew_packages }}
+        run: |
+          libs=""
+          for p in $PACKAGES; do
+            brew install "$p"
+            libs="${libs:+$libs:}$(brew --prefix "$p")/lib"
+          done
+          {
+            echo "DYN_LIBRARY_PATH=${libs}"
+            echo "LIBRARY_PATH=${libs}:${LIBRARY_PATH:-}"
+            echo "DYLD_LIBRARY_PATH=${libs}:${DYLD_LIBRARY_PATH:-}"
+          } >> "$GITHUB_ENV"
+
+      - name: Install Dyn and DCF
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DYN_HOST: ${{ matrix.dyn_host }}
+          DCF_LABEL: ${{ matrix.dcf_label }}
+        run: |
+          asset="dyn-$DYN_VERSION-$DYN_HOST.tar.gz"
+          gh release download "v$DYN_VERSION" -R 17robots/dyn -p "$asset" -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/dyn"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/dyn" --strip-components 1
+          echo "$RUNNER_TEMP/dyn/bin" >> "$GITHUB_PATH"
+
+          if [ -n "$DCF_VERSION" ]; then
+            asset="dcf-$DCF_VERSION-$DCF_LABEL.tar.gz"
+            gh release download "v$DCF_VERSION" -R 17robots/dcf -p "$asset" -D "$RUNNER_TEMP"
+            mkdir -p "$RUNNER_TEMP/dcf"
+            tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/dcf" --strip-components 1
+            echo "$RUNNER_TEMP/dcf/bin" >> "$GITHUB_PATH"
+          fi
+
+      - name: Prepare linux-aarch64 cross sysroot
+        if: matrix.target == 'aarch64-linux'
+        env:
+          KIT_DIR: ${{ inputs.kit_dir }}
+        run: |
+          sudo apt-get install -y qemu-user
+          echo "ARM_LIBRARY_PATH=$(bash "$KIT_DIR/scripts/arm64_sysroot.sh" "$RUNNER_TEMP/arm64-sysroot")" >> "$GITHUB_ENV"
+          echo "RUN_TARGET=qemu-aarch64 -L $RUNNER_TEMP/arm64-sysroot" >> "$GITHUB_ENV"
+
+      - name: Verify suite and build release binaries
+        env:
+          BINARIES: ${{ inputs.binaries }}
+        run: |
+          target_flag=""
+          if [ -z "$TARGET" ]; then
+            dyn check .
+            dyn test core
+          else
+            # Unit tests ran on the native entries; only build here.
+            target_flag="--target $TARGET"
+            if [ "$TARGET" = aarch64-linux ]; then
+              # Link against the arm64 sysroot.
+              export DYN_LIBRARY_PATH="$ARM_LIBRARY_PATH"
+            fi
+          fi
+          mkdir -p build
+          while read -r dir name; do
+            [ -n "$dir" ] || continue
+            # shellcheck disable=SC2086 # empty or "--target X"
+            dyn build "$dir" --release $target_flag --output "build/$name"
+          done <<< "${BINARIES:-. $TOOL}"
+
+      - name: Run smoke suites (Linux)
+        if: runner.os == 'Linux' && matrix.target == ''
+        env:
+          SMOKE: ${{ inputs.smoke }}
+        run: |
+          while read -r script; do
+            [ -n "$script" ] || continue
+            "./$script" "./build/$TOOL"
+          done <<< "$SMOKE"
+
+      - name: Package release archive
+        env:
+          BINARIES: ${{ inputs.binaries }}
+          FILES: ${{ inputs.files }}
+          DOCS: ${{ inputs.docs }}
+        run: |
+          # core/VERSION is the single source of truth (embedded into the binary).
+          VERSION="$(tr -d '[:space:]' < core/VERSION)"
+          VERSION="${VERSION#v}"
+          case "$GITHUB_REF" in
+            refs/tags/*)
+              if [ "${GITHUB_REF_NAME#v}" != "$VERSION" ]; then
+                echo "::error::tag $GITHUB_REF_NAME does not match core/VERSION ($VERSION)"
+                exit 1
+              fi
+              ;;
+          esac
+          if [ "$TARGET" != aarch64-macos ]; then
+            # RUN_TARGET runs the linux-aarch64 build under qemu; a macOS cross build cannot run here.
+            if [ "$(${RUN_TARGET:-} "./build/$TOOL" version | awk '{print $2}')" != "$VERSION" ]; then
+              echo "::error::built $TOOL reports a version other than core/VERSION ($VERSION)"
+              exit 1
+            fi
+          fi
+          mkdir -p dist
+          name="$TOOL-${VERSION}-$LABEL"
+          stage="dist/$name"
+          mkdir -p "$stage/bin"
+          while read -r dir bin; do
+            [ -n "$dir" ] || continue
+            cp "build/$bin" "$stage/bin/$bin"
+          done <<< "${BINARIES:-. $TOOL}"
+          # shellcheck disable=SC2086 # space-separated lists
+          cp $FILES "$stage/"
+          if [ -n "$DOCS" ]; then
+            mkdir -p "$stage/docs"
+            # shellcheck disable=SC2086
+            cp $DOCS "$stage/docs/"
+          fi
+          tar -C dist -czf "dist/$name.tar.gz" "$name"
+          rm -rf "$stage"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ inputs.tool }}-${{ matrix.label }}
+          path: dist/${{ inputs.tool }}-*.tar.gz
+
+  verify-linux-aarch64:
+    # The arm64 build is cross-compiled and only spot-checked under qemu; run the
+    # smoke suite on real arm64 hardware before anything is published.
+    needs: build
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    env:
+      TOOL: ${{ inputs.tool }}
+      DCF_VERSION: ${{ inputs.dcf_version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install runtime dependencies
+        if: inputs.arm64_runtime_packages != ''
+        env:
+          PACKAGES: ${{ inputs.arm64_runtime_packages }}
+        run: |
+          sudo apt-get update
+          # shellcheck disable=SC2086 # a space-separated list
+          sudo apt-get install -y $PACKAGES
+
+      - name: Install DCF
+        if: inputs.dcf_version != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          asset="dcf-$DCF_VERSION-linux-aarch64.tar.gz"
+          gh release download "v$DCF_VERSION" -R 17robots/dcf -p "$asset" -D "$RUNNER_TEMP"
+          mkdir -p "$RUNNER_TEMP/dcf"
+          tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/dcf" --strip-components 1
+          echo "$RUNNER_TEMP/dcf/bin" >> "$GITHUB_PATH"
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: ${{ inputs.tool }}-linux-aarch64
+          path: dist
+
+      - name: Run smoke suite natively on arm64
+        env:
+          SMOKE: ${{ inputs.smoke }}
+        run: |
+          tar -xzf dist/"$TOOL"-*-linux-aarch64.tar.gz -C dist
+          bin="$(echo "$PWD"/dist/"$TOOL"-*-linux-aarch64/bin/"$TOOL")"
+          file "$bin"
+          "$bin" version
+          while read -r script; do
+            [ -n "$script" ] || continue
+            "./$script" "$bin"
+          done <<< "$SMOKE"
+
+  publish:
+    needs: [build, verify-linux-aarch64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TOOL: ${{ inputs.tool }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Generate checksums
+        run: (cd dist && sha256sum "$TOOL"-* > SHA256SUMS.txt)
+
+      - name: Generate CycloneDX 1.5 SBOM
+        if: inputs.sbom
+        env:
+          LICENSE_ID: ${{ inputs.sbom_license }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - "${GITHUB_REF_NAME#v}" <<'PY'
+          import datetime, glob, hashlib, json, os, sys
+          ver = sys.argv[1]
+          tool = os.environ["TOOL"]
+          repo = os.environ["REPO"]
+          comps = []
+          for path in sorted(glob.glob(f"dist/{tool}-*.tar.gz")):
+              h = hashlib.sha256(open(path, "rb").read()).hexdigest()
+              name = os.path.basename(path)
+              comps.append({
+                  "type": "application",
+                  "name": name,
+                  "version": ver,
+                  "purl": f"pkg:github/{repo}@{ver}?artifact={name}",
+                  "hashes": [{"alg": "SHA-256", "content": h}],
+              })
+          sbom = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "version": 1,
+              "metadata": {
+                  "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                  "component": {
+                      "type": "application",
+                      "name": tool,
+                      "version": ver,
+                      "purl": f"pkg:github/{repo}@{ver}",
+                      "licenses": [{"license": {"id": os.environ["LICENSE_ID"]}}],
+                  },
+              },
+              "components": comps,
+          }
+          with open(f"dist/{tool}-{ver}-sbom.cdx.json", "w") as f:
+              json.dump(sbom, f, indent=2)
+          PY
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            -R "$GITHUB_REPOSITORY" \
+            --title "$TOOL $GITHUB_REF_NAME" \
+            --generate-notes
