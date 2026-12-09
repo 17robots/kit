@@ -41,7 +41,7 @@ fi
 LIB="$DIR/usr/lib/aarch64-linux-gnu"
 # GNU ld scripts (libc.so, libm.so, ...) name absolute paths; point them into the sysroot.
 for f in "$LIB"/*.so; do
-  [ -f "$f" ] && [ ! -L "$f" ] || continue
+  if [ ! -f "$f" ] || [ -L "$f" ]; then continue; fi
   grep -q 'GNU ld script' "$f" 2>/dev/null || continue
   sed -i -e "s#\([( ]\)/lib/#\1$DIR/lib/#g" -e "s#\([( ]\)/usr/lib/#\1$DIR/usr/lib/#g" "$f"
   # A second run must not prefix twice.
