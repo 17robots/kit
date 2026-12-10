@@ -1,10 +1,13 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 dyn := env('DYN', 'mise exec -- dyn')
+shellcheck := env('SHELLCHECK', 'mise exec -- shellcheck')
+actionlint := env('ACTIONLINT', 'mise exec -- actionlint')
 
-# Typecheck and vet the Dyn package
+# Typecheck, vet and format-check the Dyn package
 check:
     {{dyn}} check dyn/kit
     {{dyn}} vet dyn/kit
+    {{dyn}} fmt --check dyn/kit
 
 # Run the package tests, plain and under the memory and race checkers
 test:
@@ -15,10 +18,10 @@ test:
 fmt:
     {{dyn}} fmt dyn/kit
 
-# Lint the shell scripts and the workflows
+# Lint the shell scripts and the workflows (actionlint runs shellcheck on each run: block)
 lint:
-    shellcheck dyn/kit/scripts/*.sh
-    shellcheck -s sh dyn/kit/self_update.sh
-    actionlint
+    {{shellcheck}} dyn/kit/scripts/*.sh
+    {{shellcheck}} -s sh dyn/kit/self_update.sh
+    {{actionlint}}
 
 verify: check test lint

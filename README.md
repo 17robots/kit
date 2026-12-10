@@ -21,7 +21,7 @@ dependencies {
 use kit "../deps/kit"
 
 return kit.run_self_update(arena, "17robots/desk", "desk", core.desk_version(), rest,
-  "Restart running desk servers to pick up the new binary.")
+  "Restart running desk servers and agents to pick up the new binary.")
 ```
 
 | File | What |
@@ -86,8 +86,9 @@ move the `rev` in `dyn.dcf` and the `@vX.Y.Z` in its workflows, and run `dyn get
 
 ## Development
 
-`just verify` runs `dyn check`, `dyn vet`, the tests (plain, `--check-memory`, `--race`),
-shellcheck and actionlint.
+`just verify` runs `dyn check`, `dyn vet`, `dyn fmt --check`, the tests (plain,
+`--check-memory`, `--race`), shellcheck and actionlint, as CI does. `mise.toml` pins Dyn
+and both linters; the justfile runs them through `mise exec`.
 
 ## License
 
