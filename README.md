@@ -11,7 +11,7 @@ Add it to the tool's `dyn.dcf` and run `dyn get`:
 
 ```dcf
 dependencies {
-  kit { git = "https://github.com/17robots/kit", rev = v0.1.2, dir = dyn/kit }
+  kit { git = "https://github.com/17robots/kit", rev = v0.1.3, dir = dyn/kit }
 }
 ```
 
@@ -49,7 +49,7 @@ permissions:
   contents: write
 jobs:
   release:
-    uses: 17robots/kit/.github/workflows/release.yml@v0.1.2
+    uses: 17robots/kit/.github/workflows/release.yml@v0.1.3
     with:
       tool: desk
       dyn_version: 0.1.0-preview.72
@@ -76,7 +76,7 @@ permissions:
   actions: write
 jobs:
   retry:
-    uses: 17robots/kit/.github/workflows/retry-release.yml@v0.1.2
+    uses: 17robots/kit/.github/workflows/retry-release.yml@v0.1.3
 ```
 
 ## Releasing kit
