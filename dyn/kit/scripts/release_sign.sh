@@ -104,7 +104,7 @@ verify() {
     die "signed by key $(hex < "$tmp/sig.id" | display_id), not $(hex < "$tmp/pub.id" | display_id)"
   case "$alg" in
     ED) openssl dgst -blake2b512 -binary "$file" > "$tmp/msg" ;;
-    Ed) cp "$file" "$tmp/msg" ;;
+    Ed) die "legacy (not prehashed) signature; only prehashed (ED) signatures are accepted" ;;
     *) die "unknown signature algorithm" ;;
   esac
   openssl pkeyutl -verify -pubin -keyform DER -inkey "$tmp/pub.der" -rawin \

@@ -8,8 +8,9 @@
 //   trusted comment: timestamp:<unix>\tfile:SHA256SUMS.txt\tprehashed\trelease:<repo>@v<version>
 //   base64(Ed25519 signature of (the 64 signature bytes | the trusted comment))
 //
-// "Ed" (legacy minisign: the signature covers the file itself) is accepted too. The key
-// must be one of release_keys.txt, embedded here; a signature from any other key id is
+// Only "ED" is accepted: a legacy "Ed" signature (over the file itself) is refused, so the
+// same key's signature cannot be read under the other scheme. The key must be one of
+// release_keys.txt, embedded here; a signature from any other key id is
 // refused, so a key is rotated by adding the new one to that list first (README.md).
 // The trusted comment must name the release being installed, so a signature cannot be
 // replayed onto another repository or version.
@@ -131,11 +132,12 @@ pub fn release_signature_verify(arena: *mem.Arena, data: []const u8, signature: 
     res.error = "malformed signature: wrong length"
     return res
   }
-  prehashed := false
-  if sig[0] == 'E' && sig[1] == 'D' {
-    prehashed = true
-  } else if sig[0] != 'E' || sig[1] != 'd' {
-    res.error = "unsupported signature algorithm (not Ed25519)"
+  if sig[0] == 'E' && sig[1] == 'd' {
+    res.error = "legacy (not prehashed) minisign signature; only prehashed (ED) signatures are accepted"
+    return res
+  }
+  if sig[0] != 'E' || sig[1] != 'D' {
+    res.error = "unsupported signature algorithm (not prehashed Ed25519)"
     return res
   }
   res.key_id = release_key_id_hex(arena, sig[2..10])
@@ -153,15 +155,11 @@ pub fn release_signature_verify(arena: *mem.Arena, data: []const u8, signature: 
     return res
   }
   hash: [64]u8
-  message: []const u8 = data
-  if prehashed {
-    if blake2b.sum(hash[..], data).len != 64 {
-      res.error = "BLAKE2b failed"
-      return res
-    }
-    message = hash[..]
+  if blake2b.sum(hash[..], data).len != 64 {
+    res.error = "BLAKE2b failed"
+    return res
   }
-  if !ed.verify(sig[10..74], message, key.public) {
+  if !ed.verify(sig[10..74], hash[..], key.public) {
     res.error = strings.format(arena, "signature by key {} does not match", res.key_id)
     return res
   }

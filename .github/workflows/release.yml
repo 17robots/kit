@@ -13,8 +13,11 @@ name: release
 # every archive and SHA256SUMS.txt (plus an SBOM attestation with `sbom: true`). Signing
 # fails closed: a tag without the secret fails, unless the caller sets `sign: false`.
 #
-# The caller must grant the publish job's permissions (a called workflow cannot widen
-# them) and pass the secret:
+# The publish job runs in the caller repository's `release` environment (input
+# `environment`), which holds RELEASE_SIGNING_KEY and admits only v* tags, so a workflow on
+# any branch cannot read the key. A called workflow reads an environment secret only when
+# its caller passes it by name (or with `secrets: inherit`), and the caller must grant the
+# publish job's permissions (a called workflow cannot widen them):
 #
 #   permissions:
 #     contents: write      # create the release
@@ -25,6 +28,8 @@ name: release
 #       uses: 17robots/kit/.github/workflows/release.yml@vX.Y.Z
 #       secrets:
 #         RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+#
+# Setting up the environment, its tag policy and the tag ruleset: README.md, "Release signing".
 #
 # The caller's checkout must hold kit as a Dyn dependency (deps/kit by default): the
 # arm64 sysroot script, the signing script and the trusted release keys come from there,
@@ -105,11 +110,18 @@ on:
           which the tools refuse from their first signed version on; emergencies only.
         type: boolean
         default: true
+      environment:
+        description: >-
+          GitHub environment of the caller repository the publish job runs in. It holds
+          RELEASE_SIGNING_KEY and should admit only v* tags (README.md, "Release signing").
+        type: string
+        default: release
     secrets:
       RELEASE_SIGNING_KEY:
         description: >-
           Ed25519 private key (PKCS#8 PEM) whose public key is in the caller's
-          KIT_DIR/release_keys.txt. Required to publish unless `sign: false`.
+          KIT_DIR/release_keys.txt: a secret of the caller's `environment`, passed by name.
+          Required to publish unless `sign: false`.
         required: false
 
 jobs:
@@ -144,7 +156,7 @@ jobs:
       TARGET: ${{ matrix.target }}
       LABEL: ${{ matrix.label }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install system dependencies (Linux)
         if: runner.os == 'Linux'
@@ -284,7 +296,7 @@ jobs:
             (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")
           fi
 
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.tool }}-${{ matrix.label }}
           path: |
@@ -302,7 +314,7 @@ jobs:
       TOOL: ${{ inputs.tool }}
       DCF_VERSION: ${{ inputs.dcf_version }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install runtime dependencies
         if: inputs.arm64_runtime_packages != ''
@@ -324,7 +336,7 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$asset" -C "$RUNNER_TEMP/dcf" --strip-components 1
           echo "$RUNNER_TEMP/dcf/bin" >> "$GITHUB_PATH"
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.tool }}-linux-aarch64
           path: dist
@@ -347,6 +359,8 @@ jobs:
     needs: [build, verify-linux-aarch64]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-24.04
+    # The signing key is an environment secret; the environment admits only v* tags.
+    environment: ${{ inputs.environment }}
     permissions:
       contents: write
       id-token: write
@@ -359,9 +373,10 @@ jobs:
         if: inputs.sign
         env:
           RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+          ENVIRONMENT: ${{ inputs.environment }}
         run: |
           if [ -z "$RELEASE_SIGNING_KEY" ]; then
-            echo "::error::RELEASE_SIGNING_KEY is empty: pass it under secrets: in the caller's release.yml (sign: false publishes unsigned, for emergencies only)"
+            echo "::error::RELEASE_SIGNING_KEY is empty: set it in the $ENVIRONMENT environment and pass it under secrets: in the caller's release.yml (sign: false publishes unsigned, for emergencies only)"
             exit 1
           fi
 
@@ -371,7 +386,7 @@ jobs:
           sparse-checkout: ${{ inputs.kit_dir }}
           persist-credentials: false
 
-      - uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: dist
           merge-multiple: true

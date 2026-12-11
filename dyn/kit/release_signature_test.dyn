@@ -121,8 +121,10 @@ fn test_release_signature_good() {
   testing.expect(bytes.equal(check.key_id, release_key_id_hex(arena, k.key.id)), "reports the key id")
   testing.expect(bytes.equal(check.trusted_comment, Comment), "reports the trusted comment")
 
+  // A legacy (Ed) signature by the trusted key, over the file itself: refused.
   legacy := sign_for_test(arena, k.seed[..], k.key.id, TestSums, Comment, false)
-  testing.expect(release_signature_verify(arena, TestSums, legacy, keys, "17robots/tool@v1.2.3").ok, "a legacy (Ed) signature verifies")
+  old := release_signature_verify(arena, TestSums, legacy, keys, "17robots/tool@v1.2.3")
+  testing.expect(!old.ok && bytes.contains(old.error, "legacy"), "a legacy (Ed) signature is refused")
 
   crlf := strings.replace(arena, sig, "\n", "\r\n")
   testing.expect(release_signature_verify(arena, TestSums, crlf, keys, "17robots/tool@v1.2.3").ok, "CRLF line ends are fine")

@@ -93,6 +93,32 @@ expect_output "names the release" "is not for 17robots/tool@v1.2.3"
 if minisign -v >/dev/null 2>&1; then run "a signature for another release is refused (minisign)" 1; fi
 reset
 
+# A legacy (Ed) signature by the trusted key, made over the file itself: refused.
+legacy() {
+  local raw="$tmp/legacy" c
+  c="$(comment v1.2.3)"
+  sed -n 2p "$tmp/good.minisig" | openssl base64 -d -A | head -c 10 | tail -c 8 > "$raw.id"
+  openssl pkeyutl -sign -inkey "$tmp/a.pem" -rawin -in "$tmp/rel/SHA256SUMS.txt" -out "$raw.sig"
+  { cat "$raw.sig"; printf '%s' "$c"; } > "$raw.g"
+  openssl pkeyutl -sign -inkey "$tmp/a.pem" -rawin -in "$raw.g" -out "$raw.gsig"
+  {
+    echo "untrusted comment: legacy"
+    { printf 'Ed'; cat "$raw.id" "$raw.sig"; } | openssl base64 -A; echo
+    echo "trusted comment: $c"
+    openssl base64 -A < "$raw.gsig"; echo
+  } > "$tmp/rel/SHA256SUMS.txt.minisig"
+}
+legacy
+run "a legacy (Ed) signature is refused (OpenSSL)" 1 "$no_minisign"
+expect_output "says legacy" "legacy"
+if minisign -v >/dev/null 2>&1; then run "a legacy (Ed) signature is refused (minisign)" 1; fi
+if bash "$sign" verify "$pub_a" "$tmp/rel/SHA256SUMS.txt" "$tmp/rel/SHA256SUMS.txt.minisig" >/dev/null 2>&1; then
+  fail "release_sign.sh verify refuses a legacy signature"
+else
+  pass "release_sign.sh verify refuses a legacy signature"
+fi
+reset
+
 sed 's/release:17robots\/tool@v1.2.3/release:17robots\/tool@v1.2.4/' "$tmp/good.minisig" > "$tmp/rel/SHA256SUMS.txt.minisig"
 run "an edited trusted comment is refused" 1 "$no_minisign"
 reset
@@ -107,11 +133,14 @@ run "the override accepts a missing signature" 0 "MIN=1.0.0" "export ROBOTS17_IN
 expect_output "warns loudly" "WARNING: ROBOTS17_INSECURE_SKIP_SIGNATURE=1"
 reset
 
-run "no minisign and no OpenSSL 3: SHA-256 only, with a warning" 0 "$no_minisign" "$no_openssl"
+run "no minisign and no OpenSSL 3, from min_signed on: refused" 1 "$no_minisign" "$no_openssl" "MIN=1.2.3"
+expect_output "says to install minisign" "brew install minisign"
+run "no minisign and no OpenSSL 3, before min_signed: SHA-256 only, with a warning" 0 "$no_minisign" "$no_openssl" "MIN=1.10.0"
 expect_output "warns" "neither minisign nor OpenSSL 3"
+run "no minisign and no OpenSSL 3: the override installs it" 0 "$no_minisign" "$no_openssl" "export ROBOTS17_INSECURE_SKIP_SIGNATURE=1"
 # shellcheck disable=SC2016 # evaluated in the subshell
-run "LibreSSL counts as no OpenSSL 3" 0 "$no_minisign" 'openssl() { if [ "$1" = version ]; then echo "LibreSSL 3.3.6"; else command openssl "$@"; fi; }'
-expect_output "warns" "neither minisign nor OpenSSL 3"
+run "LibreSSL counts as no OpenSSL 3 (refused from min_signed on)" 1 "$no_minisign" 'openssl() { if [ "$1" = version ]; then echo "LibreSSL 3.3.6"; else command openssl "$@"; fi; }'
+expect_output "names LibreSSL" "LibreSSL"
 
 printf 'other bytes' > "$tmp/rel/$asset"
 run "an archive that does not match SHA256SUMS.txt is refused" 1 "$no_minisign"

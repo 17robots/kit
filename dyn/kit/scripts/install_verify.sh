@@ -12,7 +12,10 @@
 #   - A signature that is there must verify against KIT_RELEASE_KEYS and name REPO@TAG.
 #   - A release at or after MIN_SIGNED without a signature is refused; an older one is
 #     checked against SHA256SUMS.txt only.
-#   - With neither minisign nor OpenSSL 3 it warns and checks SHA-256 only.
+#   - With neither minisign nor OpenSSL 3 (a stock Mac has only LibreSSL, which cannot
+#     check these signatures), a release at or after MIN_SIGNED is refused with a hint to
+#     install minisign; an older one is checked against SHA256SUMS.txt only, with a warning.
+#   - Only prehashed (ED) signatures are accepted; legacy (Ed) ones are refused.
 #   - ROBOTS17_INSECURE_SKIP_SIGNATURE=1 skips the signature check (emergencies only).
 #   Returns non-zero, with a message on stderr, when the release must not be installed.
 
@@ -50,7 +53,8 @@ kit_verify_signature() {
   local work="$1" sums="$2" sig="$3" release="$4" key comment line id found=""
   if minisign -v >/dev/null 2>&1; then
     for key in "${KIT_RELEASE_KEYS[@]}"; do
-      if comment="$(minisign -Q -Vm "$sums" -x "$sig" -P "$key" 2>/dev/null)"; then
+      # -H: only prehashed signatures.
+      if comment="$(minisign -H -Q -Vm "$sums" -x "$sig" -P "$key" 2>/dev/null)"; then
         if ! kit_names_release "$comment" "$release"; then
           echo "SHA256SUMS.txt.minisig is not for $release (trusted comment: $comment)" >&2
           return 1
@@ -86,7 +90,7 @@ kit_verify_signature() {
   fi
   case "$(head -c 2 "$work/sig.raw")" in
     ED) openssl dgst -blake2b512 -binary "$sums" > "$work/msg" ;;
-    Ed) cp "$sums" "$work/msg" ;;
+    Ed) echo "SHA256SUMS.txt.minisig is a legacy (not prehashed) signature; refusing it" >&2; return 1 ;;
     *) echo "SHA256SUMS.txt.minisig: unsupported algorithm" >&2; return 1 ;;
   esac
   if ! openssl pkeyutl -verify -pubin -keyform DER -inkey "$work/key.der" -rawin \
@@ -125,6 +129,13 @@ kit_verify_release() {
     case "$rc" in
       0) echo "SHA256SUMS.txt: good signature by release key $KIT_SIGNED_BY" ;;
       2)
+        if kit_version_ge "${tag#v}" "$min"; then
+          echo "refusing $release: its SHA256SUMS.txt is signed, but neither minisign nor OpenSSL 3 is" >&2
+          echo "installed to check the signature (LibreSSL, as macOS ships, cannot). Install minisign" >&2
+          echo "(brew install minisign, apt install minisign) and run this again, or set" >&2
+          echo "ROBOTS17_INSECURE_SKIP_SIGNATURE=1 to install without checking it, at your own risk." >&2
+          return 1
+        fi
         echo "WARNING: neither minisign nor OpenSSL 3 is installed, so the signature of SHA256SUMS.txt" >&2
         echo "WARNING: cannot be checked; checking the archive's SHA-256 only." >&2
         ;;

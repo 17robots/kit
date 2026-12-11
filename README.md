@@ -80,7 +80,9 @@ matches it), runs the smoke scripts on linux-x86_64 and on real arm64 hardware, 
 Without the `id-token` and `attestations` permissions the run is rejected before it starts.
 The inputs cover what differs between the tools; [`release.yml`](.github/workflows/release.yml)
 documents each one: `binaries`, `smoke`, `files`, `docs`, `apt_packages`, `brew_packages`,
-`arm64_runtime_packages`, `macos_cross`, `sbom`, `sbom_license`, `kit_dir`, `sign`.
+`arm64_runtime_packages`, `macos_cross`, `sbom`, `sbom_license`, `kit_dir`, `sign`,
+`environment`. `RELEASE_SIGNING_KEY` is a secret of the tool's `release` environment, not an
+organization secret; [Release signing](#release-signing) has the setup.
 
 `retry-release.yml` re-runs release jobs that never got a runner:
 
@@ -118,8 +120,12 @@ mise's `github:` backend checks these attestations on install by itself (its
 [minisign](https://jedisct1.github.io/minisign/) signature: prehashed Ed25519 (`ED`: over the
 BLAKE2b-512 of the file) with a signed trusted comment
 `timestamp:<unix>\tfile:SHA256SUMS.txt\tprehashed\trelease:<owner>/<tool>@v<version>`. The
-release field binds the signature to one tool and version. A key id is the first 8 bytes of
-SHA-256 over the raw public key, shown as minisign shows ids (`13081604649E754A`).
+release field binds the signature to one tool and version: a signature for dam cannot pass
+for desk, or for another dam version. The signer writes that field, though, so it limits
+replaying a signature, not a stolen key: whoever holds the private key can sign anything for
+any tool. Keeping the key out of reach (below) is what protects it. Legacy minisign
+signatures (`Ed`, over the file itself) are refused everywhere. A key id is the first 8
+bytes of SHA-256 over the raw public key, shown as minisign shows ids (`13081604649E754A`).
 
 - `<tool> self-update` downloads `SHA256SUMS.txt` and the signature, checks it natively
   against the keys in `release_keys.txt` (compiled in), and only then takes the archive's
@@ -127,7 +133,10 @@ SHA-256 over the raw public key, shown as minisign shows ids (`13081604649E754A`
   `min_signed` version (the argument to `run_self_update`) without one is refused; an older
   one installs with a warning, so explicit downgrades to old releases keep working.
 - The tools' `install.sh` carry `scripts/install_verify.sh`: they check the signature with
-  `minisign` or OpenSSL 3 when either is installed, and otherwise warn and check SHA-256 only.
+  `minisign` or OpenSSL 3. With neither (a stock Mac: LibreSSL has no BLAKE2b and cannot
+  verify Ed25519 through `pkeyutl -rawin`, checked against LibreSSL 4.4.1), a release from
+  `min_signed` on is refused with a hint to `brew install minisign`; an older one is checked
+  against SHA-256 only, with a warning.
 - `ROBOTS17_INSECURE_SKIP_SIGNATURE=1` skips the signature check in both, with a loud
   warning, for emergencies (a lost key, a release signed by a key an old binary does not
   know). The archive is still checked against `SHA256SUMS.txt`.
@@ -141,11 +150,61 @@ bash dyn/kit/scripts/release_sign.sh verify RWRKdZ5kBBYIE4uzvPmLWJJbB97SPP7NxGiT
 sha256sum -c --ignore-missing SHA256SUMS.txt
 ```
 
-**Signing.** The publish job writes the `RELEASE_SIGNING_KEY` secret (an Ed25519 private key,
-PKCS#8 PEM) to a 0600 file, refuses a key that is not in the caller's
-`deps/kit/release_keys.txt`, signs with `scripts/release_sign.sh`, verifies the result and
-removes the key. It never prints the key. A tag without the secret fails; `sign: false`
-publishes unsigned (emergencies only; the tools then refuse that release).
+**Signing.** The publish job runs in the caller repository's `release` environment (input
+`environment`). It writes the `RELEASE_SIGNING_KEY` secret (an Ed25519 private key, PKCS#8
+PEM) to a 0600 file, refuses a key that is not in the caller's `deps/kit/release_keys.txt`,
+signs with `scripts/release_sign.sh`, verifies the result and removes the key. It never
+prints the key. A tag without the secret fails; `sign: false` publishes unsigned
+(emergencies only; the tools then refuse that release).
+
+**Where the key lives.** Not in an organization or repository secret: any workflow on any
+branch of a repository can read those, so anyone who can push a branch to any tool could
+print the key. Each tool keeps it as a secret of its `release` environment, which admits
+only `v*` tags, and a tag ruleset lets only admins create, move or delete `v*` tags. A
+called workflow sees an environment secret only when its job names the environment (kit's
+publish job does) and the caller passes the secret, by name as below or with
+`secrets: inherit`; a secret that is not passed is empty, and signing then fails. Set it up
+once per tool (needs repository admin):
+
+```sh
+key=~/.config/17robots/release-signing/release-signing-key.pem
+for t in dam desk door dial draw deck; do
+  r=17robots/$t
+  # The release environment; only refs matching the v* tag policy may run in it.
+  gh api -X PUT "repos/$r/environments/release" \
+    -F 'deployment_branch_policy[protected_branches]=false' \
+    -F 'deployment_branch_policy[custom_branch_policies]=true'
+  gh api -X POST "repos/$r/environments/release/deployment-branch-policies" \
+    -f name='v*' -f type=tag
+  # The key, as a secret of that environment (read from the file, never echoed).
+  gh secret set RELEASE_SIGNING_KEY --env release -R "$r" < "$key"
+  # Only repository admins (built-in role 5) may create, update or delete v* tags.
+  gh api -X POST "repos/$r/rulesets" --input - <<'JSON'
+{
+  "name": "release tags",
+  "target": "tag",
+  "enforcement": "active",
+  "conditions": { "ref_name": { "include": ["refs/tags/v*"], "exclude": [] } },
+  "rules": [{ "type": "creation" }, { "type": "update" }, { "type": "deletion" }],
+  "bypass_actors": [{ "actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always" }]
+}
+JSON
+done
+```
+
+The caller's release workflow then passes the secret by name:
+
+```yaml
+jobs:
+  release:
+    uses: 17robots/kit/.github/workflows/release.yml@v0.2.0
+    secrets:
+      RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+```
+
+Check with `gh api repos/17robots/<tool>/environments/release` and
+`gh api repos/17robots/<tool>/rulesets`. Required reviewers on the environment add a manual
+approval before each signing, if wanted.
 
 **Rotating the key.**
 
@@ -154,8 +213,8 @@ publishes unsigned (emergencies only; the tools then refuse that release).
    `release_keys.txt` and of `KIT_RELEASE_KEYS` in `scripts/install_verify.sh` (the tests
    check they match). Release kit, then every tool (still signed by the old key), and copy
    the new `install_verify.sh` block into their `install.sh`.
-2. When users have had time to update, replace the `RELEASE_SIGNING_KEY` secret with the new
-   key. Binaries that know only the old key refuse the new releases ("signed by key X, which
+2. When users have had time to update, replace the `RELEASE_SIGNING_KEY` secret of every
+   tool's `release` environment with the new key. Binaries that know only the old key refuse the new releases ("signed by key X, which
    this build does not trust"); they update in two steps (first to the last release signed
    by the old key) or reinstall with `install.sh`.
 3. Remove the old key from both lists in a later kit release. If a key leaks, remove it at
