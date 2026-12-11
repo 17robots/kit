@@ -3,24 +3,29 @@ dyn := env('DYN', 'mise exec -- dyn')
 shellcheck := env('SHELLCHECK', 'mise exec -- shellcheck')
 actionlint := env('ACTIONLINT', 'mise exec -- actionlint')
 
-# Typecheck, vet and format-check the Dyn package
+# Typecheck, vet and format-check all kit Dyn packages
 check:
-    {{dyn}} check dyn/kit
-    {{dyn}} vet dyn/kit
-    {{dyn}} fmt --check dyn/kit
+    for pkg in dyn/kit dyn/kit/site dyn/kit/pg; do \
+      {{dyn}} check "$pkg"; \
+      {{dyn}} check "$pkg" --target aarch64-macos; \
+      {{dyn}} vet "$pkg"; \
+      {{dyn}} fmt --check "$pkg"; \
+    done
 
 # Run the package tests, plain and under the memory and race checkers, then the signing
 # script tests (they need openssl 3; minisign too, when installed)
 test:
-    {{dyn}} test dyn/kit
-    {{dyn}} test dyn/kit --check-memory
-    {{dyn}} test dyn/kit --race
+    for pkg in dyn/kit dyn/kit/site dyn/kit/pg; do \
+      {{dyn}} test "$pkg"; \
+      {{dyn}} test "$pkg" --check-memory; \
+      {{dyn}} test "$pkg" --race; \
+    done
     bash dyn/kit/scripts/release_sign_test.sh
     bash dyn/kit/scripts/install_verify_test.sh
     DYN="{{dyn}}" bash dyn/kit/scripts/self_update_signed_e2e.sh
 
 fmt:
-    {{dyn}} fmt dyn/kit
+    for pkg in dyn/kit dyn/kit/site dyn/kit/pg; do {{dyn}} fmt "$pkg"; done
 
 # Lint the shell scripts and the workflows (actionlint runs shellcheck on each run: block)
 lint:

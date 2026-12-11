@@ -33,6 +33,9 @@ return kit.run_self_update(arena, "17robots/desk", "desk", core.desk_version(), 
 | --- | --- |
 | `self_update.dyn` | `run_self_update` (the whole subcommand), `self_update`, `self_update_compare`, `self_update_latest`, `self_executable`, `self_update_manager` |
 | `self_update.sh` | the download, checksum and swap step, embedded with `#load` |
+| `schemas.dyn` | `run_schemas_cmd`, `install_schemas`, `ensure_schemas`, `register_dcf_prefix` — shared `<tool> schemas` installer and `$<tool>` prefix registration for `dcf lsp` |
+| `site/` | shared static documentation site generator (`use kitsite "../deps/kit/site"`): markdown, syntax highlighting, search index, page frame, and embedded `site.js` |
+| `pg/` | shared PostgreSQL URL parser (RFC 3986 percent-decoding, IPv6), libpq `sslmode`/`PGSSLROOTCERT`/`~/.postgresql/root.crt` resolution, and Linux/macOS STARTTLS upgrade (`use kitpg "../deps/kit/pg"`) |
 | `release_signature.dyn` | checks `SHA256SUMS.txt.minisig` natively (Ed25519, BLAKE2b): `release_trust`, `release_signature_verify`, `release_keys`, `release_sums_lookup` |
 | `release_keys.txt` | the public keys trusted to sign releases, embedded with `#load` |
 | `scripts/release_sign.sh` | signs and verifies with OpenSSL 3 (`public-key`, `key-id`, `sign`, `verify`); the release workflow signs with it |
