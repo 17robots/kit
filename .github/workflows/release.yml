@@ -8,8 +8,27 @@ name: release
 # publishes a GitHub Release with SHA256SUMS.txt (and optionally a CycloneDX SBOM). Each
 # archive's checksum is taken where it is built and checked after every artifact download.
 #
+# Publishing also signs SHA256SUMS.txt into SHA256SUMS.txt.minisig (minisign format,
+# Ed25519) with the RELEASE_SIGNING_KEY secret, and records GitHub build provenance for
+# every archive and SHA256SUMS.txt (plus an SBOM attestation with `sbom: true`). Signing
+# fails closed: a tag without the secret fails, unless the caller sets `sign: false`.
+#
+# The caller must grant the publish job's permissions (a called workflow cannot widen
+# them) and pass the secret:
+#
+#   permissions:
+#     contents: write      # create the release
+#     id-token: write      # Sigstore certificate for the attestations
+#     attestations: write  # store the attestations
+#   jobs:
+#     release:
+#       uses: 17robots/kit/.github/workflows/release.yml@vX.Y.Z
+#       secrets:
+#         RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+#
 # The caller's checkout must hold kit as a Dyn dependency (deps/kit by default): the
-# arm64 sysroot script runs from there, at the version pinned in the caller's dyn.lock.
+# arm64 sysroot script, the signing script and the trusted release keys come from there,
+# at the version pinned in the caller's dyn.lock.
 
 on:
   workflow_call:
@@ -79,6 +98,19 @@ on:
         description: Where the caller's checkout holds kit (its `dyn get` dependency).
         type: string
         default: deps/kit
+      sign:
+        description: >-
+          Sign SHA256SUMS.txt with the RELEASE_SIGNING_KEY secret (SHA256SUMS.txt.minisig).
+          Without the secret a tagged release fails. false publishes an unsigned release,
+          which the tools refuse from their first signed version on; emergencies only.
+        type: boolean
+        default: true
+    secrets:
+      RELEASE_SIGNING_KEY:
+        description: >-
+          Ed25519 private key (PKCS#8 PEM) whose public key is in the caller's
+          KIT_DIR/release_keys.txt. Required to publish unless `sign: false`.
+        required: false
 
 jobs:
   build:
@@ -317,9 +349,28 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     env:
       TOOL: ${{ inputs.tool }}
+      KIT_DIR: ${{ inputs.kit_dir }}
     steps:
+      - name: Check the signing key is configured
+        if: inputs.sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          if [ -z "$RELEASE_SIGNING_KEY" ]; then
+            echo "::error::RELEASE_SIGNING_KEY is empty: pass it under secrets: in the caller's release.yml (sign: false publishes unsigned, for emergencies only)"
+            exit 1
+          fi
+
+      # Only kit's signing script and trusted keys are needed, at the caller's pinned version.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: ${{ inputs.kit_dir }}
+          persist-credentials: false
+
       - uses: actions/download-artifact@v8
         with:
           path: dist
@@ -333,11 +384,13 @@ jobs:
           rm "$TOOL"-*.tar.gz.sha256
 
       - name: Generate CycloneDX 1.5 SBOM
+        id: sbom
         if: inputs.sbom
         env:
           LICENSE_ID: ${{ inputs.sbom_license }}
           REPO: ${{ github.repository }}
         run: |
+          echo "path=dist/$TOOL-${GITHUB_REF_NAME#v}-sbom.cdx.json" >> "$GITHUB_OUTPUT"
           python3 - "${GITHUB_REF_NAME#v}" <<'PY'
           import datetime, glob, hashlib, json, os, sys
           ver = sys.argv[1]
@@ -373,6 +426,54 @@ jobs:
           with open(f"dist/{tool}-{ver}-sbom.cdx.json", "w") as f:
               json.dump(sbom, f, indent=2)
           PY
+
+      - name: Sign SHA256SUMS.txt
+        if: inputs.sign
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          sign="$KIT_DIR/scripts/release_sign.sh"
+          keys="$KIT_DIR/release_keys.txt"
+          for f in "$sign" "$keys"; do
+            if [ ! -f "$f" ]; then
+              echo "::error::$f is missing: the caller's kit dependency predates release signing; move it to kit v0.2.0 or later (dyn get -u)"
+              exit 1
+            fi
+          done
+          umask 077
+          key="$RUNNER_TEMP/release-signing-key.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$RELEASE_SIGNING_KEY" > "$key"
+          pub="$(bash "$sign" public-key "$key")"
+          id="$(bash "$sign" key-id "$pub")"
+          # The key must be one the released binaries trust, or their self-update refuses it.
+          if ! awk -v k="$pub" '$1 == k { found = 1 } END { exit !found }' "$keys"; then
+            echo "::error::the signing key $id is not in $keys; add it to kit's release_keys.txt first"
+            exit 1
+          fi
+          comment="$(printf 'timestamp:%s\tfile:SHA256SUMS.txt\tprehashed\trelease:%s@%s' \
+            "$(date +%s)" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME")"
+          bash "$sign" sign "$key" dist/SHA256SUMS.txt "$comment"
+          bash "$sign" verify "$pub" dist/SHA256SUMS.txt dist/SHA256SUMS.txt.minisig
+          echo "SHA256SUMS.txt signed by release key $id"
+
+      - name: Publishing unsigned
+        if: ${{ !inputs.sign }}
+        run: echo "::warning::sign is false; this release is NOT signed and tools refuse it from their first signed version on"
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/${{ inputs.tool }}-*.tar.gz
+            dist/SHA256SUMS.txt
+
+      - name: Attest SBOM
+        if: inputs.sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: dist/${{ inputs.tool }}-*.tar.gz
+          sbom-path: ${{ steps.sbom.outputs.path }}
 
       - name: Publish GitHub Release
         env:

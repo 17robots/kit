@@ -9,11 +9,15 @@ check:
     {{dyn}} vet dyn/kit
     {{dyn}} fmt --check dyn/kit
 
-# Run the package tests, plain and under the memory and race checkers
+# Run the package tests, plain and under the memory and race checkers, then the signing
+# script tests (they need openssl 3; minisign too, when installed)
 test:
     {{dyn}} test dyn/kit
     {{dyn}} test dyn/kit --check-memory
     {{dyn}} test dyn/kit --race
+    bash dyn/kit/scripts/release_sign_test.sh
+    bash dyn/kit/scripts/install_verify_test.sh
+    DYN="{{dyn}}" bash dyn/kit/scripts/self_update_signed_e2e.sh
 
 fmt:
     {{dyn}} fmt dyn/kit
