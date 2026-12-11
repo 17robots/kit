@@ -407,7 +407,7 @@ jobs:
         run: |
           echo "path=dist/$TOOL-${GITHUB_REF_NAME#v}-sbom.cdx.json" >> "$GITHUB_OUTPUT"
           python3 - "${GITHUB_REF_NAME#v}" <<'PY'
-          import datetime, glob, hashlib, json, os, sys
+          import datetime, glob, hashlib, json, os, sys, uuid
           ver = sys.argv[1]
           tool = os.environ["TOOL"]
           repo = os.environ["REPO"]
@@ -425,6 +425,8 @@ jobs:
           sbom = {
               "bomFormat": "CycloneDX",
               "specVersion": "1.5",
+              # actions/attest only accepts CycloneDX that carries a serialNumber.
+              "serialNumber": f"urn:uuid:{uuid.uuid4()}",
               "version": 1,
               "metadata": {
                   "timestamp": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
