@@ -44,8 +44,10 @@ public_key() {
   openssl pkey -in "$key" -noout 2>/dev/null || die "$key is not a private key OpenSSL can read"
   # An Ed25519 SubjectPublicKeyInfo is the 12-byte prefix and the 32-byte key.
   openssl pkey -in "$key" -pubout -outform DER > "$tmp/spki"
-  [ "$(head -c 12 "$tmp/spki" | hex)" = "$(spki_prefix | hex)" ] &&
-    [ "$(wc -c < "$tmp/spki" | tr -d ' ')" = 44 ] || die "$key is not an Ed25519 key"
+  if [ "$(head -c 12 "$tmp/spki" | hex)" != "$(spki_prefix | hex)" ] ||
+    [ "$(wc -c < "$tmp/spki" | tr -d ' ')" != 44 ]; then
+    die "$key is not an Ed25519 key"
+  fi
   tail -c 32 "$tmp/spki" > "$tmp/pk"
   openssl dgst -sha256 -binary "$tmp/pk" | head -c 8 > "$tmp/id"
   { printf 'Ed'; cat "$tmp/id" "$tmp/pk"; } | b64
