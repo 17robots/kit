@@ -191,6 +191,7 @@ jobs:
           DYN_HOST: ${{ matrix.dyn_host }}
           DCF_LABEL: ${{ matrix.dcf_label }}
         run: |
+          # shellcheck disable=SC2153
           asset="dyn-$DYN_VERSION-$DYN_HOST.tar.gz"
           gh release download "v$DYN_VERSION" -R 17robots/dyn -p "$asset" -D "$RUNNER_TEMP"
           mkdir -p "$RUNNER_TEMP/dyn"
