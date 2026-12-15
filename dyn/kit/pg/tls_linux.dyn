@@ -5,7 +5,6 @@
 use "core/io"
 use "core/slice"
 use "heap/mem"
-use "heap/strings"
 use "std/net"
 use "std/net/tls"
 use "std/sync"
@@ -56,7 +55,7 @@ fn get_shared_ctx(verify: bool) tls.Context!io.IoErr {
 
 fn kitpg_c_z(arena: *mem.Arena, s: str) *const u8 {
   buf := mem.push_bytes(arena, s.len + 1)
-  if s.len > 0 { _ = slice.copy(buf[..s.len], strings.as_bytes(s)) }
+  if s.len > 0 { _ = slice.copy(buf[..s.len], s) }
   buf[s.len] = 0
   return #cast(*const u8, &buf[0])
 }
@@ -115,7 +114,7 @@ pub fn tls_connect(conn: *net.Connection, sni_host: str, verify: TlsVerify, ca: 
   }
   errdefer if owns_ctx { tls.config_release(&ctx) }
 
-  tconn := tls.client_connection_alloc(scratch, ctx, #cast(i32, conn.descriptor), host_arg) catch {
+  tconn := tls.client_connection_alloc(scratch, ctx, conn.descriptor, host_arg) catch {
     fail .System(0)
   }
   errdefer tls.connection_release(&tconn)

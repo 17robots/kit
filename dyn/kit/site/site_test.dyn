@@ -70,7 +70,7 @@ fn test_kit_site_hub_links_and_base_css() {
   defer mem.arena_release(arena)
 
   testing.expect(BaseCssSrc.len > 1000, "embeds shared base.css")
-  testing.expect(strings.contains(strings.from_bytes(SiteJsSrc), "var tabNames = [\"All\"]"), "discovers search tabs dynamically")
+  testing.expect(strings.contains(SiteJsSrc, "var tabNames = [\"All\"]"), "discovers search tabs dynamically")
 
   cfg := Config{
     tool: "demo",

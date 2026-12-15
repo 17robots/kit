@@ -25,7 +25,7 @@ fn test_run_schemas_cmd_help_and_unknown_flags_write_nothing() {
   arena := mem.arena_alloc(0)
   defer mem.arena_release(arena)
 
-  files: []const SchemaFile = [.{ rel_path: "demo.schema.dcf", content: strings.as_bytes("name: string\n") }]
+  files: []const SchemaFile = [.{ rel_path: "demo.schema.dcf", content: "name: string\n" }]
   rc_help := run_schemas_cmd(arena, "demo", "0.1.0", "demo", "", files, ["--help"])
   testing.expect(rc_help == 0, "--help exits 0")
   testing.expect(!fs.exists("--help"), "--help never creates a directory named --help")
@@ -41,8 +41,8 @@ fn test_install_schemas_writes_nested_files_and_version() {
 
   tmp := "/tmp/kit-schemas-test-dir"
   write_schema_files(arena, tmp, "1.2.3", [
-    .{ rel_path: "cluster.schema.dcf", content: strings.as_bytes("name: string\n") },
-    .{ rel_path: "operators/pg.schema.dcf", content: strings.as_bytes("version: string\n") },
+    .{ rel_path: "cluster.schema.dcf", content: "name: string\n" },
+    .{ rel_path: "operators/pg.schema.dcf", content: "version: string\n" },
   ]) catch {
     testing.expect(false, "write_schema_files succeeds")
     return

@@ -33,7 +33,7 @@ use "std/process"
 use "std/time"
 
 // The install step lives in a plain shell script so it can be read and linted on its own.
-const InstallScript: []const u8 = #load("self_update.sh")
+const InstallScript: str = #load("self_update.sh")
 
 pub struct SelfUpdate {
   ok: bool,
@@ -153,8 +153,8 @@ fn su_env(arena: *mem.Arena) []str {
   return out
 }
 
-fn su_sh(arena: *mem.Arena, script: str, timeout_secs: i64) process.Captured!io.IoErr {
-  return try process.capture(
+fn su_sh(arena: *mem.Arena, script: str, timeout_secs: i64) process.CapturedText!io.IoErr {
+  return try process.capture_text(
     arena,
     "/bin/sh",
     ["/bin/sh", "-c", script],
@@ -163,11 +163,11 @@ fn su_sh(arena: *mem.Arena, script: str, timeout_secs: i64) process.Captured!io.
   )
 }
 
-fn su_run_install(arena: *mem.Arena, exe: str, bin: str, ver: str, asset: str, base: str, digest: str) process.Captured!io.IoErr {
-  return try process.capture(
+fn su_run_install(arena: *mem.Arena, exe: str, bin: str, ver: str, asset: str, base: str, digest: str) process.CapturedText!io.IoErr {
+  return try process.capture_text(
     arena,
     "/bin/sh",
-    ["/bin/sh", "-c", strings.from_bytes(InstallScript), "self-update", exe, bin, ver, asset, base, digest],
+    ["/bin/sh", "-c", InstallScript, "self-update", exe, bin, ver, asset, base, digest],
     .{ environment: su_env(arena), group: true },
     .{ timeout: 600 * time.Second, output_limit: 64 * 1024, error_limit: 64 * 1024 },
   )
@@ -175,12 +175,12 @@ fn su_run_install(arena: *mem.Arena, exe: str, bin: str, ver: str, asset: str, b
 
 struct Fetched {
   ok: bool,
-  body: []u8,
+  body: str,
 }
 
 // Downloads url with curl; not ok on any failure (no curl, network, HTTP error, too big).
 fn su_fetch(arena: *mem.Arena, url: str) Fetched {
-  cap := process.capture(
+  cap := process.capture_text(
     arena,
     "/bin/sh",
     [
@@ -209,7 +209,7 @@ pub fn self_update_latest(arena: *mem.Arena, repo: str) str {
   )
   cap := su_sh(scratch, script, 20) catch { return "" }
   if !cap.exit.finished || cap.exit.code != 0 { return "" }
-  return strings.clone(arena, su_strip_v(strings.from_bytes(cap.output)))
+  return strings.clone(arena, su_strip_v(cap.output))
 }
 
 /// Absolute path of the running binary with symlinks followed, or "" when unknown.
@@ -271,7 +271,7 @@ fn su_label() str {
   scratch := mem.arena_alloc(64 * mem.KiB)
   defer mem.arena_release(scratch)
   cap := su_sh(scratch, "printf '%s-%s' \"$(uname -s)\" \"$(uname -m)\"", 5) catch { return "" }
-  return case strings.trim(strings.from_bytes(cap.output)) {
+  return case strings.trim(cap.output) {
     "Linux-x86_64", "Linux-amd64" => "linux-x86_64"
     "Linux-aarch64", "Linux-arm64" => "linux-aarch64"
     "Darwin-arm64", "Darwin-aarch64" => "macos-aarch64"
@@ -345,14 +345,14 @@ pub fn self_update(arena: *mem.Arena, repo: str, bin: str, current: str, min_sig
     res.error = strings.format(arena, "this build's release keys are unusable: {}", keys.error)
     return res
   }
-  trust := release_trust(arena, sums.body, sig.ok, strings.from_bytes(sig.body), keys.keys, repo, res.target, min_signed, skip)
+  trust := release_trust(arena, sums.body, sig.ok, sig.body, keys.keys, repo, res.target, min_signed, skip)
   res.warning = trust.warning
   if !trust.ok {
     res.error = trust.error
     return res
   }
   res.signed_by = trust.signed_by
-  digest := release_sums_lookup(arena, strings.from_bytes(sums.body), strings.format(arena, "{}.tar.gz", asset))
+  digest := release_sums_lookup(arena, sums.body, strings.format(arena, "{}.tar.gz", asset))
   if digest.len == 0 {
     res.error = strings.format(arena, "{}.tar.gz is missing from SHA256SUMS.txt", asset)
     return res
@@ -362,13 +362,13 @@ pub fn self_update(arena: *mem.Arena, repo: str, bin: str, current: str, min_sig
     return res
   }
   if !cap.exit.finished || cap.exit.code != 0 {
-    raw_msg := strings.trim(strings.from_bytes(cap.errors))
+    raw_msg := strings.trim(cap.errors)
     msg := if raw_msg.len == 0 { "install failed" } else { raw_msg }
     res.error = strings.format(arena, "{} {}: {}", bin, res.target, msg)
     return res
   }
   res.ok = true
-  res.installed = strings.trim(strings.from_bytes(cap.output))
+  res.installed = strings.trim(cap.output)
   return res
 }
 
@@ -382,27 +382,35 @@ pub fn run_self_update(arena: *mem.Arena, repo: str, bin: str, current: str, min
   i: usize = 0
   for i < args.len {
     a := args[i]
-    if a == "--check" {
-      check_only = true
-    } else if a == "--force" {
-      force = true
-    } else if a == "--version" && i + 1 < args.len {
-      i += 1
-      want = args[i]
-    } else if a == "-h" || a == "--help" {
-      console.println("usage: {} self-update [VERSION | --version VERSION] [--check] [--force]", bin)
-      console.println("  Replaces this {} binary with the latest GitHub release (or VERSION),", bin)
-      console.println("  verified against the release's SHA256SUMS.txt and its Ed25519 signature")
-      console.println("  (SHA256SUMS.txt.minisig) by a 17robots release key.")
-      console.println("  --version VERSION  same as VERSION: install that release (may be older)")
-      console.println("  --check  only report whether a newer release exists")
-      console.println("  --force  reinstall the same version, or overwrite a package-managed install")
-      return 0
-    } else if a.len > 0 && a[0] != '-' && want.len == 0 {
-      want = a
-    } else {
-      console.eprintln("{} self-update: unknown argument '{}'", bin, a)
-      return 2
+    case a {
+      "--check" => { check_only = true }
+      "--force" => { force = true }
+      "--version" => {
+        if i + 1 >= args.len {
+          console.eprintln("{} self-update: unknown argument '{}'", bin, a)
+          return 2
+        }
+        i += 1
+        want = args[i]
+      }
+      "-h", "--help" => {
+        console.println("usage: {} self-update [VERSION | --version VERSION] [--check] [--force]", bin)
+        console.println("  Replaces this {} binary with the latest GitHub release (or VERSION),", bin)
+        console.println("  verified against the release's SHA256SUMS.txt and its Ed25519 signature")
+        console.println("  (SHA256SUMS.txt.minisig) by a 17robots release key.")
+        console.println("  --version VERSION  same as VERSION: install that release (may be older)")
+        console.println("  --check  only report whether a newer release exists")
+        console.println("  --force  reinstall the same version, or overwrite a package-managed install")
+        return 0
+      }
+      _ => {
+        if a.len > 0 && a[0] != '-' && want.len == 0 {
+          want = a
+        } else {
+          console.eprintln("{} self-update: unknown argument '{}'", bin, a)
+          return 2
+        }
+      }
     }
     i += 1
   }

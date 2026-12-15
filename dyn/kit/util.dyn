@@ -4,6 +4,7 @@
 
 use "core/crypto/sha256"
 use "core/io"
+use "heap/encoding/hex"
 use "heap/mem"
 use "heap/strings"
 use "std/crypto/random"
@@ -30,28 +31,12 @@ pub fn hex_nibble(c: u8) u8 {
 
 /// Encodes `data` as lowercase hexadecimal.
 pub fn hex_encode(arena: *mem.Arena, data: []const u8) str {
-  digits := "0123456789abcdef"
-  out := mem.push_bytes(arena, data.len * 2)
-  for i in 0..data.len {
-    b := data[i]
-    out[i * 2] = digits[b >> 4]
-    out[i * 2 + 1] = digits[b & 0x0F]
-  }
-  return strings.from_bytes(out)
+  return hex.encode_str(arena, data)
 }
 
 /// Decodes a hexadecimal string into raw bytes.
 pub fn hex_decode(arena: *mem.Arena, s: str) []u8!io.IoErr {
-  if (s.len % 2) != 0 { fail .InvalidInput }
-  n := s.len / 2
-  out := mem.push_bytes(arena, n)
-  for i in 0..n {
-    hi := hex_nibble(s[i * 2])
-    lo := hex_nibble(s[i * 2 + 1])
-    if hi > 15 || lo > 15 { fail .InvalidInput }
-    out[i] = (hi << 4) | lo
-  }
-  return out
+  return hex.decode(arena, s) catch { fail .InvalidInput }
 }
 
 /// Computes the lowercase hex-encoded SHA-256 digest of `data`.

@@ -1,5 +1,4 @@
 use "heap/mem"
-use "heap/strings"
 use "std/net/http"
 use "std/testing"
 
@@ -46,7 +45,7 @@ fn test_http_client_and_authorization_stripping() {
 
   // Invalid URL fails fast without leaking scratch or pool state.
   failed := false
-  _ = http_client_do(&client, arena, "GET", "not-a-url", filtered, strings.as_bytes("payload")) catch {
+  _ = http_client_do(&client, arena, "GET", "not-a-url", filtered, "payload") catch {
     failed = true
     break .{}
   }
@@ -57,9 +56,13 @@ fn test_http_client_and_authorization_stripping() {
   pool := http.ClientPool{}
   defer http.pool_close(&pool)
   pool_failed := false
-  _ = http_do_with_pool(arena, scratch, &pool, "POST", "not-a-url", filtered, strings.as_bytes("body")) catch {
+  _ = http_do_with_pool(arena, scratch, &pool, "POST", "not-a-url", filtered, "body") catch {
     pool_failed = true
     break .{}
   }
   testing.expect(pool_failed, "http_do_with_pool rejects invalid URL")
+
+  buf: [2]u8 = ['o', 'k']
+  resp := HttpResp{ status: 200, body: buf[..], ok: true }
+  testing.expect(body_str(&resp) == "ok", "body_str returns str view of body")
 }

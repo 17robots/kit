@@ -9,7 +9,7 @@ fn test_trim_ascii_and_hex_and_sha256() {
   testing.expect(trim_ascii("  \t hello \r\n ") == "hello", "trims ascii whitespace")
   testing.expect(trim_ascii("   \t\n").len == 0, "all whitespace -> empty")
 
-  enc := hex_encode(arena, strings.as_bytes("hi!"))
+  enc := hex_encode(arena, "hi!")
   testing.expect(enc == "686921", "hex_encode")
   dec := hex_decode(arena, "686921") catch {
     testing.expect(false, "hex_decode valid")
@@ -31,11 +31,11 @@ fn test_trim_ascii_and_hex_and_sha256() {
   }
   testing.expect(!bad_char, "hex_decode rejects invalid chars")
 
-  sum := sha256_hex(arena, strings.as_bytes("abc"))
+  sum := sha256_hex(arena, "abc")
   testing.expect(sum == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "sha256_hex matches NIST vector")
-  testing.expect(constant_time_equal(strings.as_bytes("secret"), strings.as_bytes("secret")), "constant_time_equal true")
-  testing.expect(!constant_time_equal(strings.as_bytes("secret"), strings.as_bytes("secreX")), "constant_time_equal false diff")
-  testing.expect(!constant_time_equal(strings.as_bytes("secret"), strings.as_bytes("sec")), "constant_time_equal false len")
+  testing.expect(constant_time_equal("secret", "secret"), "constant_time_equal true")
+  testing.expect(!constant_time_equal("secret", "secreX"), "constant_time_equal false diff")
+  testing.expect(!constant_time_equal("secret", "sec"), "constant_time_equal false len")
 
   rnd := random_hex(arena, 16) catch {
     testing.expect(false, "random_hex succeeds")

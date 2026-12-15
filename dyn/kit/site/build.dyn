@@ -10,8 +10,8 @@ use "std/fs"
 use "std/process"
 
 const MaxPageBytes: usize = 4 << 20
-const SiteJsSrc: []const u8 = #load("assets/site.js")
-const BaseCssSrc: []const u8 = #load("assets/base.css")
+const SiteJsSrc: str = #load("assets/site.js")
+const BaseCssSrc: str = #load("assets/base.css")
 const SplitCssParts: []const str = ["theme.css", "layout.css", "content.css", "home.css", "media.css"]
 
 fn make_dirs(scratch: *mem.Arena, base: str, rel: str) !io.IoErr {
@@ -171,7 +171,7 @@ fn copy_assets(site: *const Site, scratch: *mem.Arena) !io.IoErr {
     _ = try fs.copy_file(single_css, path.join(scratch, site.output, "site.css"), buffer)
   } else if fs.exists(theme_css) {
     merged := strings.Builder{ arena: scratch }
-    strings.push_bytes(&merged, BaseCssSrc)
+    strings.push(&merged, BaseCssSrc)
     strings.push_byte(&merged, '\n')
     strings.push_bytes(&merged, try fs.read_all(scratch, theme_css, MaxPageBytes))
     strings.push_byte(&merged, '\n')

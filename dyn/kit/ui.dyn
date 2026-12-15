@@ -6,16 +6,16 @@ use "heap/mem"
 use "heap/strings"
 use "std/process"
 
-const ConsoleCssSrc: []const u8 = #load("console.css")
-const ConsoleJsSrc: []const u8 = #load("console.js")
+const ConsoleCssSrc: str = #load("console.css")
+const ConsoleJsSrc: str = #load("console.js")
 
-/// Returns the shared console stylesheet bytes (`text/css; charset=utf-8`).
-pub fn console_css() []const u8 {
+/// Returns the shared console stylesheet (`text/css; charset=utf-8`).
+pub fn console_css() str {
   return ConsoleCssSrc
 }
 
 /// Returns the shared browser console helper script (`application/javascript; charset=utf-8`).
-pub fn console_js() []const u8 {
+pub fn console_js() str {
   return ConsoleJsSrc
 }
 

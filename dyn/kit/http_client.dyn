@@ -18,6 +18,11 @@ pub struct HttpResp {
   ok: bool,
 }
 
+/// Returns the response body as a `str` view over `resp.body`.
+pub fn body_str(resp: *const HttpResp) str {
+  return #cast(str, resp.body)
+}
+
 /// Reusable HTTP/HTTPS client wrapping a persistent `http.ClientPool`, a reusable
 /// scratch arena (reset on every call), and cached OS TLS root anchors.
 /// Release with `http_client_release` when finished.
@@ -127,7 +132,7 @@ fn clone_if_overlapping(dst: *mem.Arena, resp_arena: *const mem.Arena, s: []cons
 }
 
 fn clone_str_if_overlapping(dst: *mem.Arena, resp_arena: *const mem.Arena, s: str) str {
-  return strings.from_bytes(clone_if_overlapping(dst, resp_arena, strings.as_bytes(s)))
+  return strings.from_bytes(clone_if_overlapping(dst, resp_arena, s))
 }
 
 fn http_do_pooled(
@@ -145,8 +150,8 @@ fn http_do_pooled(
   cur_hdrs: []const http.Header = headers
   needs_hdr_copy := false
   for h in headers {
-    if mem.arena_overlaps_unallocated(arena, strings.as_bytes(h.name)) ||
-      mem.arena_overlaps_unallocated(arena, strings.as_bytes(h.value)) {
+    if mem.arena_overlaps_unallocated(arena, h.name) ||
+      mem.arena_overlaps_unallocated(arena, h.value) {
       needs_hdr_copy = true
       break
     }

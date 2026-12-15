@@ -3,7 +3,7 @@ use "heap/strings"
 use "std/testing"
 
 fn test_console_css_embedded() {
-  css := strings.from_bytes(console_css())
+  css := console_css()
   testing.expect(css.len > 4000, "shared console.css is embedded")
   testing.expect(strings.contains(css, "data-app=\"dial\""), "dial accent present")
   testing.expect(strings.contains(css, "data-app=\"door\""), "door accent present")
@@ -13,7 +13,7 @@ fn test_console_css_embedded() {
   testing.expect(strings.contains(css, ".suite-chip"), "suite switcher CSS present")
   testing.expect(strings.contains(css, ".btn.ghost-danger"), "ghost-danger button CSS present")
   testing.expect(strings.contains(css, ".actions-cell"), "single-line actions-cell CSS present")
-  js := strings.from_bytes(console_js())
+  js := console_js()
   testing.expect(js.len > 1500, "shared console.js is embedded")
   testing.expect(strings.contains(js, "global.KitUI"), "KitUI global exported")
   testing.expect(strings.contains(js, "renderSuiteLinks"), "renderSuiteLinks present")

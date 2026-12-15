@@ -30,7 +30,7 @@ pub const SignatureAsset: str = "SHA256SUMS.txt.minisig"
 /// it trusts whatever the download serves, checked against SHA256SUMS.txt alone.
 pub const SkipSignatureEnv: str = "ROBOTS17_INSECURE_SKIP_SIGNATURE"
 
-const EmbeddedReleaseKeys: []const u8 = #load("release_keys.txt")
+const EmbeddedReleaseKeys: str = #load("release_keys.txt")
 
 const TrustedCommentPrefix: str = "trusted comment: "
 const UntrustedCommentPrefix: str = "untrusted comment: "
@@ -89,7 +89,7 @@ pub fn release_keys_parse(arena: *mem.Arena, text: str) ReleaseKeys {
 
 /// The release keys this build trusts (release_keys.txt).
 pub fn release_keys(arena: *mem.Arena) ReleaseKeys {
-  return release_keys_parse(arena, strings.from_bytes(EmbeddedReleaseKeys))
+  return release_keys_parse(arena, EmbeddedReleaseKeys)
 }
 
 /// A key id as minisign shows it: its 8 bytes read as a little-endian number, in upper-case hex.
@@ -187,7 +187,7 @@ pub fn release_signature_verify(arena: *mem.Arena, data: []const u8, signature: 
     res.error = "malformed signature: trusted comment signature is not base64"
     return res
   }
-  if global.len != 64 || !ed.verify(global, rs_concat_bytes(arena, sig[10..74], strings.as_bytes(comment)), key.public) {
+  if global.len != 64 || !ed.verify(global, rs_concat_bytes(arena, sig[10..74], comment), key.public) {
     res.error = strings.format(arena, "trusted comment signature by key {} does not match", res.key_id)
     return res
   }
