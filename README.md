@@ -70,7 +70,7 @@ jobs:
       RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
     with:
       tool: desk
-      dyn_version: 0.1.0-preview.72
+      dyn_version: 0.1.0-preview.79
       dcf_version: 0.15.0
 ```
 
