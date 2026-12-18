@@ -34,7 +34,7 @@ jobs:
 
       - name: Check, vet, format and test
         run: |
-          for pkg in dyn/kit dyn/kit/site dyn/kit/pg; do
+          for pkg in dyn/kit dyn/kit/site dyn/kit/pg dyn/kit/tls; do
             dyn check "$pkg"
             dyn check "$pkg" --target aarch64-macos
             dyn vet "$pkg"
