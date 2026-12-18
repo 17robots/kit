@@ -43,7 +43,7 @@ on:
         required: true
         type: string
       dyn_version:
-        description: Dyn SDK release to build with, e.g. 0.1.0-preview.80.
+        description: Dyn SDK release to build with, e.g. 0.1.0-preview.83.
         required: true
         type: string
       dcf_version:
@@ -300,6 +300,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ inputs.tool }}-${{ matrix.label }}
+          retention-days: 1
           path: |
             dist/${{ inputs.tool }}-*.tar.gz
             dist/${{ inputs.tool }}-*.tar.gz.sha256
