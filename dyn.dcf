@@ -1,0 +1,2 @@
+// kit Dyn workspace root so sibling packages (e.g. dyn/kit/pg -> ../tls) resolve cleanly.
+dependencies: {}
