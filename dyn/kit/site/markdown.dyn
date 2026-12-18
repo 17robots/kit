@@ -288,6 +288,7 @@ fn list(r: *Render, o: *Out, lines: []const str, at: usize) usize in region {
     raw(o, "<ul>\n")
   }
   item: [..]str
+  #reserve(&item, 8)
   i := at
   for i < lines.len {
     line := lines[i]

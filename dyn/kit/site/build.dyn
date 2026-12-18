@@ -16,13 +16,18 @@ fn make_dirs(base: str, rel: str) !io.IoErr {
   dir := path.dirname(rel)
   if dir.len == 0 || dir == "." { return }
   region scratch {
-    current := base
+    current: strings.Builder
+    strings.push(&current, base)
     parts := strings.splitter(dir, "/")
     for strings.next(&parts) {
       part := parts.item
       if part.len == 0 { continue }
-      current = path.join(current, part)
-      try fs.make_directory(current)
+      cur := strings.text(&current)
+      if cur.len > 0 && cur[cur.len - 1] != '/' {
+        strings.push_byte(&current, '/')
+      }
+      strings.push(&current, part)
+      try fs.make_directory(strings.text(&current))
     }
   }
 }
