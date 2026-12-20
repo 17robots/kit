@@ -43,7 +43,7 @@ on:
         required: true
         type: string
       dyn_version:
-        description: Dyn SDK release to build with, e.g. 0.1.0-preview.83.
+        description: Dyn SDK release to build with, e.g. 0.1.0-preview.85.
         required: true
         type: string
       dcf_version:
