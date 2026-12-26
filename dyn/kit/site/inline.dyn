@@ -127,7 +127,7 @@ fn is_declaration(code: str) bool {
   return false
 }
 
-const DeclarationStarts: []const str = ["fn ", "pub ", "struct ", "enum ", "const ", "type ", "distinct type ", "extern "]
+const DeclarationStarts: []const str = ["fn ", "pub ", "struct ", "enum ", "const ", "type ", "extern "]
 
 // O(1) link lookup at idx.source[start] == '[' within [start..hi).
 fn parse_link_indexed(idx: *const InlineIndex, start: usize, hi: usize) Link {
