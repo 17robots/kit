@@ -255,5 +255,6 @@ fn test_http_to_https_redirect_caches_system_roots() {
       _ = http_client_do(&insecure, "GET", url, [], "") catch { break }
     }
     testing.expect(insecure.pool.tls_anchors.len == 0, "insecure client skips loading system TLS roots")
+    thread.scope_join(&scope)
   }
 }
