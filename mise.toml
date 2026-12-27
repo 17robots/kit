@@ -3,14 +3,14 @@
 "aqua:koalaman/shellcheck" = "0.11.0"
 "aqua:rhysd/actionlint" = "1.7.12"
 
-# Verified preview 92 SDK assets; keep checksums and version together.
+# Verified preview 94 SDK assets; keep checksums and version together.
 [tools."github:17robots/dyn"]
-version = "0.1.0-preview.92"
+version = "0.1.0-preview.94"
 prerelease = true
 strip_components = 1
 bin_path = "bin"
 
 [tools."github:17robots/dyn".platforms]
-linux-x64 = { asset_pattern = "dyn-0.1.0-preview.92-linux-x86_64-glibc2.39.tar.gz", checksum = "sha256:cc9aeb6bdcbc0e8211891c5736bc727327da88e0d5ee88bda6f33e6385923a46" }
-macos-arm64 = { asset_pattern = "dyn-0.1.0-preview.92-macos-aarch64.tar.gz", checksum = "sha256:13547e915f16eb2839ff14e9286bb76096d64cfa44b0567dea2e6ec4d2f1243c" }
-windows-x64 = { asset_pattern = "dyn-0.1.0-preview.92-windows-x86_64.zip", checksum = "sha256:1a36892e3557e4fc640697d226ece5bbc277ed72f45ae89bb9ab911451f8d6f5" }
+linux-x64 = { asset_pattern = "dyn-0.1.0-preview.94-linux-x86_64-glibc2.39.tar.gz", checksum = "sha256:08efdfe27bdc25183cd22c41263eb9bab784b730a140c374921c32ca3820ed86" }
+macos-arm64 = { asset_pattern = "dyn-0.1.0-preview.94-macos-aarch64.tar.gz", checksum = "sha256:0c8249ebddffa2fa4e38e5ee02a5d84b241b85d5d635661636f97dbd8536c954" }
+windows-x64 = { asset_pattern = "dyn-0.1.0-preview.94-windows-x86_64.zip", checksum = "sha256:0d85b7180c0861921fe9aaa86d230b0c762b0fc9bc12360dc9edbbe9d9dcb4bc" }
