@@ -1,10 +1,14 @@
 # kit
 
 Shared code for the 17robots tools ([dam](https://github.com/17robots/dam),
+[dcf](https://github.com/17robots/dcf), [deck](https://github.com/17robots/deck),
 [desk](https://github.com/17robots/desk), [dial](https://github.com/17robots/dial),
-[door](https://github.com/17robots/door), [draw](https://github.com/17robots/draw),
-[deck](https://github.com/17robots/deck)): `<tool> self-update`, its build scripts, the
-release workflows, and release signing.
+[door](https://github.com/17robots/door), [draw](https://github.com/17robots/draw)):
+CLI ergonomics (`term`, `diag`, `cli`, `prompt`, `context`, `doctor`, `completions`),
+shared web console UI (`ui`), native HTTP/TLS/PostgreSQL clients, `<tool> schemas`,
+`<tool> self-update`, release workflows, and release signing.
+
+Current version: see [`dyn/kit/VERSION`](dyn/kit/VERSION) (`0.11.17`).
 
 ## The Dyn package: `dyn/kit`
 
@@ -12,7 +16,7 @@ Add it to the tool's `dyn.dcf` and run `dyn get`:
 
 ```dcf
 dependencies {
-  kit { git = "https://github.com/17robots/kit", rev = v0.2.0, dir = dyn/kit }
+  kit { git = "https://github.com/17robots/kit", rev = v0.11.17, dir = dyn/kit }
 }
 ```
 
@@ -25,18 +29,29 @@ use kit "../deps/kit"
 // carry a valid signature; older ones install with a warning.
 const MinSigned: str = "0.27.1"
 
-return kit.run_self_update(arena, "17robots/desk", "desk", core.desk_version(), MinSigned, rest,
+return kit.run_self_update("17robots/desk", "desk", core.desk_version(), MinSigned, rest,
   "Restart running desk servers and agents to pick up the new binary.")
 ```
 
 | File | What |
 | --- | --- |
-| `self_update.dyn` | `run_self_update` (the whole subcommand), `self_update`, `self_update_compare`, `self_update_latest`, `self_executable`, `self_update_manager` |
+| `term.dyn` | `ColorMode`, `use_color`, `use_color_mode`, ANSI styles (`bold`, `dim`, `red`, `green`, `yellow`, `cyan`, `gray`), `format_error`/`format_warning`/`format_hint`/`format_ok`, `ansi_strip`, `display_width`, `format_table`, `format_table_styled`, `format_unified_diff` |
+| `diag.dyn` | Source-located diagnostics (`Diag`, `DiagSeverity`, `render_diag`, `render_diag_json`, `render_diags_json`) with `file:line:col`, UTF-8 source snippets, `^~~~` underlines, hints, and JSON output |
+| `cli.dyn` | Declarative CLI schema (`FlagDef`, `CmdDef`, `AppDef`, `ParsedFlags`), strict flag validation (`parse_flags`, `parse_flags_with_globals`, `validate_flags`) with exit code `2` + `did you mean` suggestions, help rendering (`render_app_help`, `render_cmd_help`), and `to_completion_spec` |
+| `prompt.dyn` | `is_interactive_tty`, hidden-echo `read_secret`, fail-closed `confirm_action` (refuses non-TTY without `--yes`), `Progress` (`progress_start`/`progress_update`/`progress_done`), and `print_stage`/`format_stage` |
+| `context.dyn` | XDG path helpers (`user_home_dir`, `xdg_config_dir`, `xdg_data_dir`, `xdg_cache_dir`), `find_upward`, multi-context `config.dcf` store (`ContextEntry`, `ContextStore`, `context_load`/`context_save`/`context_use`/`context_remove`/`context_current`), and shared Dial discovery (`DialClientConfig`, `resolve_dial_config`) |
+| `doctor.dyn` | Reusable `<tool> doctor` framework (`DoctorCheck`, `DoctorStatus`, `format_doctor_report`, `run_doctor_report`) plus built-in probes (`check_binary_on_path`, `check_dcf_prefix`) |
+| `completions.dyn` | `CompletionCmd`, `CompletionSpec`, `render_completions`, `run_completions_cmd` — bash/zsh/fish tab-completion generator with nested subcommands, per-command flags, and dynamic hooks |
+| `ui.dyn` | Shared embedded web console design system (`console.css`, `console.js`, zero-JS mobile sidebar helpers) and `SuiteLinks` switcher (`suite_links_from_env`, `default_dev_suite_links`, `suite_links_from_env_or_dev`, `suite_links_json`, `suite_links_html`) |
+| `http_client.dyn` | Pure-Dyn native HTTP/HTTPS client (`HttpClient`, `HttpResp`, `http_do`, `http_do_with_pool`, `http_client_do`, `http_client_do_no_redirect`, `http_header`) with connection pooling, cross-origin auth stripping, and TLS downgrade protection |
+| `util.dyn` | Shared pure-Dyn utilities: `now_unix_secs`, `trim_ascii`, `hex_encode`/`hex_decode`, `sha256_hex`, `constant_time_equal`, `random_hex`, `env_or`, `has_flag`/`find_flag`, `levenshtein`, `did_you_mean`, `format_did_you_mean` |
+| `self_update.dyn` | `run_self_update` (the whole subcommand), `self_update`, `self_update_compare`, `self_update_latest` (prefers `http_client.dyn`, falls back to `curl`), `self_update_parse_latest_location`, `self_executable`, `self_update_manager` |
 | `self_update.sh` | the download, checksum and swap step, embedded with `#load` |
-| `schemas.dyn` | `run_schemas_cmd`, `install_schemas`, `ensure_schemas`, `register_dcf_prefix` — shared `<tool> schemas` installer and `$<tool>` prefix registration for `dcf lsp` |
+| `schemas.dyn` | `run_schemas_cmd`, `install_schemas`, `ensure_schemas`, `register_dcf_prefix`, `register_dcf_prefix_in_err` — shared `<tool> schemas` installer and `$<tool>` prefix registration for `dcf lsp` |
 | `site/` | shared static documentation site generator (`use kitsite "../deps/kit/site"`): markdown, syntax highlighting, search index, page frame, and embedded `site.js` |
 | `pg/` | shared PostgreSQL URL parser (RFC 3986 percent-decoding, IPv6), libpq `sslmode`/`PGSSLROOTCERT`/`~/.postgresql/root.crt` resolution, and Linux (lazy-`dlopen` OpenSSL via `kit/tls`) / macOS (pure-Dyn `std/net/tls13`) STARTTLS upgrade (`use kitpg "../deps/kit/pg"`) |
 | `tls/` | Linux lazy-loaded OpenSSL 3/4 adapter (`use kittls "../deps/kit/tls"`) via `dlopen`/`dlsym`: client/server TLS, ALPN, `evented.Transport`, HTTP/3 QUIC, and low-level OpenSSL wrappers with zero eager `libssl`/`libcrypto` linkage |
+| `webview/` | cross-platform native desktop WebView shell (`use kitwebview "../deps/kit/webview"`): `WebviewConfig`, `default_config`, `run_webview` (Linux lazy-`dlopen` GTK3/WebKitGTK4.1, macOS Cocoa/WKWebView, Windows Win32/WebView2), deterministic port pool (`deterministic_port`, `is_tcp_port_free`, `pick_available_port`), and HTTP health identity probes (`probe_http_health`, `wait_for_http_health`) |
 | `release_signature.dyn` | checks `SHA256SUMS.txt.minisig` natively (Ed25519, BLAKE2b): `release_trust`, `release_signature_verify`, `release_keys`, `release_sums_lookup` |
 | `release_keys.txt` | the public keys trusted to sign releases, embedded with `#load` |
 | `scripts/release_sign.sh` | signs and verifies with OpenSSL 3 (`public-key`, `key-id`, `sign`, `verify`); the release workflow signs with it |
@@ -231,10 +246,10 @@ move the `rev` in `dyn.dcf` and the `@vX.Y.Z` in its workflows, and run `dyn get
 
 ## Development
 
-`just verify` runs `dyn check`, `dyn vet`, `dyn fmt --check`, the tests (plain,
+`just verify` (or `deck run verify`) runs `dyn check`, `dyn vet`, `dyn fmt --check`, the tests (plain,
 `--check-memory`, `--race`), the signing script tests and the offline signed self-update
 test (they need OpenSSL 3), shellcheck and actionlint, as CI does. `mise.toml` pins Dyn
-and both linters; the justfile runs them through `mise exec`.
+and both linters; both `justfile` and `deck.dcf` run them through `mise exec`.
 
 ## License
 

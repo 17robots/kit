@@ -1,0 +1,63 @@
+//@schema $deck/deck.schema.dcf
+// Task recipes for kit (mirrors justfile). Run `deck list` to see available recipes.
+
+shell = [bash, "-euo", pipefail, "-c"]
+default = verify
+
+vars {
+  dyn { env = DYN, default = "mise exec -- dyn" }
+  shellcheck { env = SHELLCHECK, default = "mise exec -- shellcheck" }
+  actionlint { env = ACTIONLINT, default = "mise exec -- actionlint" }
+}
+
+recipes {
+  check {
+    doc = "Typecheck, vet, and format-check all kit Dyn packages"
+    sh = """
+      for pkg in dyn/kit dyn/kit/site dyn/kit/pg dyn/kit/tls dyn/kit/webview; do
+        {{dyn}} check "$pkg"
+        {{dyn}} check "$pkg" --target aarch64-macos
+        {{dyn}} vet "$pkg"
+        {{dyn}} fmt --check "$pkg"
+      done
+      {{dyn}} check dyn/kit/webview --target x86_64-windows
+      """
+  }
+
+  test {
+    doc = "Run all package tests (plain, memory, race) and signing/self-update script tests"
+    sh = """
+      for pkg in dyn/kit dyn/kit/site dyn/kit/pg dyn/kit/tls dyn/kit/webview; do
+        {{dyn}} test "$pkg"
+        {{dyn}} test "$pkg" --check-memory
+        {{dyn}} test "$pkg" --race
+      done
+      bash dyn/kit/scripts/release_sign_test.sh
+      bash dyn/kit/scripts/install_verify_test.sh
+      DYN="{{dyn}}" bash dyn/kit/scripts/self_update_signed_e2e.sh
+      """
+  }
+
+  fmt {
+    doc = "Format all kit Dyn packages"
+    sh = """
+      for pkg in dyn/kit dyn/kit/site dyn/kit/pg dyn/kit/tls dyn/kit/webview; do
+        {{dyn}} fmt "$pkg"
+      done
+      """
+  }
+
+  lint {
+    doc = "Lint shell scripts and GitHub Actions workflows"
+    sh = """
+      {{shellcheck}} dyn/kit/scripts/*.sh
+      {{shellcheck}} -s sh dyn/kit/self_update.sh
+      {{actionlint}}
+      """
+  }
+
+  verify {
+    doc = "Run check, test, and lint"
+    deps = [check, test, lint]
+  }
+}

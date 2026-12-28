@@ -34,7 +34,7 @@ jobs:
     if: "!startsWith(github.ref, 'refs/tags/')"
     runs-on: ubuntu-24.04
     env:
-      DYN_VERSION: 0.1.0-preview.98
+      DYN_VERSION: 0.1.0-preview.100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -51,7 +51,7 @@ jobs:
 
       - name: Check, vet, format and test
         run: |
-          for pkg in dyn/kit dyn/kit/site dyn/kit/pg dyn/kit/tls; do
+          for pkg in dyn/kit dyn/kit/site dyn/kit/pg dyn/kit/tls dyn/kit/webview; do
             dyn check "$pkg"
             dyn check "$pkg" --target aarch64-macos
             dyn vet "$pkg"
@@ -60,6 +60,7 @@ jobs:
             dyn test "$pkg" --check-memory
             dyn test "$pkg" --race
           done
+          dyn check dyn/kit/webview --target x86_64-windows
 
       - name: Signing script tests
         run: |
@@ -85,7 +86,7 @@ jobs:
     if: "!startsWith(github.ref, 'refs/tags/')"
     runs-on: macos-15
     env:
-      DYN_VERSION: 0.1.0-preview.98
+      DYN_VERSION: 0.1.0-preview.100
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -102,6 +103,9 @@ jobs:
 
       - name: Test
         run: |
+          python3 dyn/kit/webview/native/build.py --output build/libkit_webview.dylib
           dyn test dyn/kit
           dyn test dyn/kit/site
           dyn test dyn/kit/pg
+          dyn test dyn/kit/webview
+          dyn test dyn/kit/webview --check-memory
